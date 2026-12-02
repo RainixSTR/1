@@ -1,0 +1,60 @@
+name: Build Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Restore
+        run: dotnet restore .\MultiFunPlayer.sln
+
+      - name: Publish
+        run: >
+          dotnet publish .\Source\MultiFunPlayer\MultiFunPlayer.csproj
+          -c Release
+          -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=false
+          -o .\publish
+
+      - name: Download VC++ Runtime
+        shell: pwsh
+        run: |
+          Invoke-WebRequest `
+            https://aka.ms/vs/17/release/vc_redist.x64.exe `
+            -OutFile .\vc_redist.x64.exe
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $version = "1.32.1-modified.${{ github.run_number }}"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" .\installer.iss
+          if ($LASTEXITCODE -ne 0) {
+            throw "Installer compilation failed"
+          }
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: MultiFunPlayer-Setup
+          path: installer\MultiFunPlayer-Setup-*.exe
+          retention-days: 30
