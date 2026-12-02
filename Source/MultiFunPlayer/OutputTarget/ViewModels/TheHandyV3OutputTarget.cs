@@ -123,25 +123,24 @@ internal sealed class TheHandyV3OutputTarget(int instanceIndex, IEventAggregator
             Status = ConnectionStatus.Connected;
             EventAggregator.Publish(new SyncRequestMessage());
 
-            await PolledUpdateAsync(SourceAxis, () => !token.IsCancellationRequested, async (_, snapshot, elapsed) =>
+            await PolledUpdateAsync(SourceAxis, () => !token.IsCancellationRequested, async (_, axisEvent, elapsed) =>
             {
-                Logger.Debug("Begin PolledUpdate [Index From: {0}, Index To: {1}, Duration: {2}, Elapsed: {3}]", snapshot.IndexFrom, snapshot.IndexTo, snapshot.Duration, elapsed);
-                if (snapshot.KeyframeFrom == null || snapshot.KeyframeTo == null)
+                Logger.Debug("Begin PolledUpdate [Target: {0}, Duration: {1}, Elapsed: {2}]", axisEvent.TargetValue, axisEvent.Duration, elapsed);
+
+                if (!double.IsFinite(axisEvent.TargetValue))
                     return;
 
                 if (!AxisSettings[SourceAxis].Enabled)
                     return;
 
-                // Interpolate toward target position. Sending the position to The Handy is periodically done in a separate thread (OutputTimer_Tick()).
-                // Simply sending the output to The Handy right now doesn't work well, in my experience the streaming protocol needs a steady supply of points to function correctly even if the position hasn't changed.
-                // There is probably a better way of doing this, but I don't know the software well enough to implement it. 
-                if (snapshot.Duration > 0)
-                    speed = (snapshot.KeyframeTo.Value - snapshot.KeyframeFrom.Value) / snapshot.Duration;
-                if (Math.Abs(speed) < 0.6) // Need a minimum speed (because if speed is too low, Handy movement becomes jagged).
-                    speed = (speed > 0) ? 0.6 : -0.6;
-                position = snapshot.KeyframeTo.Value;  
+                if (axisEvent.Duration > 0)
+                    speed = (axisEvent.TargetValue - position) / axisEvent.Duration;
 
-                //Debug.WriteLine($"UPDATE {currentPosition} {speed} {position}");
+                if (Math.Abs(speed) < 0.6)
+                    speed = speed > 0 ? 0.6 : -0.6;
+
+                position = axisEvent.TargetValue;
+
             }, token);
         }
         catch (OperationCanceledException) { }
